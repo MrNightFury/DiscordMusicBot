@@ -238,7 +238,7 @@ export class Bot {
             }
 
             await interaction.reply({
-                content: "⏹️ Playback stopped. Bot disconnected.",
+                content: "⏹️ Playback stopped. I'm staying in the voice channel — use /quit to make me leave.",
                 ephemeral: true,
             });
             return;
@@ -265,8 +265,14 @@ export class Bot {
 
         await interaction.reply({ content: `⏬ Downloading...`, ephemeral: true });
 
+        const ticket = this.player.downloadTicket(guildId);
         try {
             let file = await this.fileWorker.downloadFile(url);
+            if (!ticket || this.player.isCancelled(ticket)) {
+                // Stop/quit happened while the download was running: do not start the track.
+                await interaction.editReply({ content: "⏹️ Playback was stopped — the downloaded track will not be played." });
+                return;
+            }
 
             if (interaction.channel?.isSendable()) {
                 connection.lastCommandChannel = interaction.channel;

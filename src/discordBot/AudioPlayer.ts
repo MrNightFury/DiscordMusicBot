@@ -9,6 +9,12 @@ import { Bot } from "./DiscordBot.ts";
 import { Connection } from "./Connection.ts";
 import { PlayTryResult } from "./VoiceAudioPlayer.ts";
 
+/** See AudioPlayer.downloadTicket()/isCancelled(). */
+export interface DownloadTicket {
+    connection: Connection;
+    stopEpoch: number;
+}
+
 
 export class AudioPlayer {
     bot: Bot;
@@ -150,15 +156,58 @@ export class AudioPlayer {
         return connection.player.toggleLoop();
     }
 
+    /**
+     * Stop the music: current song, queue and loop are dropped and pipe mode
+     * (random sounds) is cancelled, but the bot STAYS in the voice channel.
+     * Use quit() to make it leave.
+     */
     stop(guildId: string) {
         let connection = this.bot.connections.get(guildId || "");
         if (!connection) {
             return false;
         }
 
+        this.cancelPipeMode(connection);
+        connection.stopEpoch = (connection.stopEpoch ?? 0) + 1;
         connection.player.stop();
+        return true;
+    }
+
+    /** Stop the music (see stop()) and disconnect the bot from the voice channel. */
+    quit(guildId: string) {
+        let connection = this.bot.connections.get(guildId || "");
+        if (!connection) {
+            return false;
+        }
+
+        this.stop(guildId);
         connection.connection.destroy();
         return true;
+    }
+
+    /**
+     * Snapshot taken before a long download that will be played afterwards.
+     * Hand it to isCancelled() when the download has finished.
+     */
+    downloadTicket(guildId: string): DownloadTicket | null {
+        let connection = this.bot.connections.get(guildId || "");
+        if (!connection) {
+            return null;
+        }
+        return { connection, stopEpoch: connection.stopEpoch ?? 0 };
+    }
+
+    /** True when a stop/quit (or a disconnect) happened since the ticket was issued. */
+    isCancelled(ticket: DownloadTicket) {
+        const current = this.bot.connections.get(ticket.connection.guildId);
+        return current !== ticket.connection || (ticket.connection.stopEpoch ?? 0) !== ticket.stopEpoch;
+    }
+
+    private cancelPipeMode(connection: Connection) {
+        if (connection.pipeMode) {
+            clearTimeout(connection.pipeMode.timer);
+            connection.pipeMode = undefined;
+        }
     }
 
     /**
